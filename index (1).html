@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF Chatbot (Groq)</title>
+<style>
+  :root {
+    --paper: #f6f4ef;
+    --surface: #ffffff;
+    --ink: #1d2230;
+    --muted: #667085;
+    --line: #dcd8cd;
+    --accent: #1f4fd8;
+    --accent-ink: #ffffff;
+    --user: #e8edfb;
+    --error: #b42318;
+    --ok: #107a4d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #14161c;
+      --surface: #1c1f27;
+      --ink: #e9ebf0;
+      --muted: #9aa1b2;
+      --line: #2e3340;
+      --accent: #6d8cff;
+      --accent-ink: #0d1020;
+      --user: #232a44;
+      --error: #ff8a80;
+      --ok: #5fd3a0;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    line-height: 1.5;
+  }
+  .app {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 20px 16px 28px;
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: 20px;
+    min-height: 100%;
+  }
+  @media (max-width: 780px) { .app { grid-template-columns: 1fr; } }
+
+  h1 { font-size: 1.35rem; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: .9rem; margin: 0 0 18px; }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .panel h2 { font-size: .95rem; margin: 0 0 10px; }
+  label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 4px; }
+  input[type="password"], input[type="text"], textarea {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+  }
+  input:focus-visible, textarea:focus-visible, button:focus-visible, .drop:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .check { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: .82rem; color: var(--muted); }
+  .check input { margin: 0; }
+
+  .drop {
+    border: 1.5px dashed var(--line);
+    border-radius: 8px;
+    padding: 18px 10px;
+    text-align: center;
+    color: var(--muted);
+    font-size: .88rem;
+    cursor: pointer;
+  }
+  .drop.over { border-color: var(--accent); color: var(--accent); }
+  .files { list-style: none; padding: 0; margin: 10px 0 0; font-size: .84rem; }
+  .files li { padding: 3px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  button {
+    font: inherit;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    padding: 9px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 8px; }
+  .full { width: 100%; margin-top: 10px; }
+
+  .status { font-size: .84rem; margin-top: 10px; color: var(--muted); white-space: pre-wrap; }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--error); }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 8px; overflow: hidden; display: none; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+  .chat { display: flex; flex-direction: column; min-height: 520px; }
+  .messages {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px;
+    overflow-y: auto;
+    height: 60vh;
+    max-height: 640px;
+  }
+  .empty { color: var(--muted); font-size: .92rem; padding: 24px 6px; }
+  .msg { margin-bottom: 14px; max-width: 92%; }
+  .msg .who { font-size: .75rem; color: var(--muted); margin-bottom: 2px; }
+  .msg .body { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); overflow-wrap: anywhere; }
+  .msg.user { margin-left: auto; }
+  .msg.user .body { background: var(--user); border-color: transparent; }
+  .msg.bot .body code { background: var(--paper); padding: 1px 5px; border-radius: 4px; font-size: .88em; }
+  .msg.bot .body pre { background: var(--paper); padding: 10px; border-radius: 6px; overflow-x: auto; }
+  .msg.bot .body p { margin: 0 0 .6em; }
+  .msg.bot .body p:last-child { margin-bottom: 0; }
+  .typing { color: var(--muted); font-style: italic; }
+
+  .ask { display: flex; gap: 8px; margin-top: 12px; align-items: flex-end; }
+  .ask textarea { resize: none; height: 46px; }
+  .foot { margin-top: 10px; font-size: .78rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <aside>
+    <h1>PDF Chatbot</h1>
+    <p class="sub">Upload PDFs and ask questions. Everything runs in your browser; only the question and the matching text go to Groq.</p>
+
+    <div class="panel">
+      <h2>1. Groq API key</h2>
+      <label for="apiKey">Key (starts with gsk_)</label>
+      <input id="apiKey" type="password" placeholder="gsk_..." autocomplete="off">
+      <div class="check">
+        <input id="remember" type="checkbox">
+        <span>Remember on this device</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>2. Upload PDFs</h2>
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose PDF files">
+        Drop PDFs here or click to choose
+      </div>
+      <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple hidden>
+      <ul class="files" id="fileList"></ul>
+      <button class="primary full" id="processBtn" disabled>Process PDF documents</button>
+      <div class="bar" id="bar"><i id="barFill"></i></div>
+      <div class="status" id="status"></div>
+    </div>
+  </aside>
+
+  <main class="chat">
+    <div class="messages" id="messages" aria-live="polite">
+      <div class="empty" id="empty">Add your key, process a PDF, then ask your first question.</div>
+    </div>
+    <div class="ask">
+      <textarea id="question" placeholder="Ask anything about your PDF..." aria-label="Your question"></textarea>
+      <button class="primary" id="askBtn" disabled>Ask</button>
+      <button id="clearBtn">Clear chat</button>
+    </div>
+    <div class="foot">Press Enter to send, Shift+Enter for a new line. First run downloads a small embedding model (about 25 MB) and caches it.</div>
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script type="module">
+import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2";
+
+env.allowLocalModels = false;
+
+// ---------- Settings (same as the Python version) ----------
+const MODEL_NAME = "openai/gpt-oss-20b";
+const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const CHUNK_SIZE = 800;
+const OVERLAP = 150;
+const TOP_K = 4;
+const HISTORY_LIMIT = 6;
+
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+
+// ---------- State ----------
+let selectedFiles = [];
+let allChunks = [];      // {text, page, source}
+let vectors = [];        // Float32Array per chunk (normalized)
+let history = [];        // {role, content}
+let embedderPromise = null;
+let busy = false;
+
+// ---------- Elements ----------
+const $ = (id) => document.getElementById(id);
+const apiKey = $("apiKey"), remember = $("remember");
+const drop = $("drop"), fileInput = $("fileInput"), fileList = $("fileList");
+const processBtn = $("processBtn"), statusEl = $("status");
+const bar = $("bar"), barFill = $("barFill");
+const messages = $("messages"), question = $("question");
+const askBtn = $("askBtn"), clearBtn = $("clearBtn");
+
+// ---------- API key storage ----------
+try {
+  const saved = localStorage.getItem("groq_api_key");
+  if (saved) { apiKey.value = saved; remember.checked = true; }
+} catch (e) {}
+function persistKey() {
+  try {
+    if (remember.checked && apiKey.value.trim()) localStorage.setItem("groq_api_key", apiKey.value.trim());
+    else localStorage.removeItem("groq_api_key");
+  } catch (e) {}
+}
+apiKey.addEventListener("input", persistKey);
+remember.addEventListener("change", persistKey);
+
+// ---------- Status helpers ----------
+function setStatus(text, kind = "") {
+  statusEl.textContent = text;
+  statusEl.className = "status " + kind;
+}
+function setProgress(fraction) {
+  if (fraction == null) { bar.style.display = "none"; return; }
+  bar.style.display = "block";
+  barFill.style.width = Math.round(fraction * 100) + "%";
+}
+
+// ---------- File picking ----------
+function setFiles(fileArray) {
+  selectedFiles = fileArray.filter(f => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+  fileList.innerHTML = "";
+  selectedFiles.forEach(f => {
+    const li = document.createElement("li");
+    li.textContent = f.name;
+    fileList.appendChild(li);
+  });
+  processBtn.disabled = selectedFiles.length === 0 || busy;
+}
+drop.addEventListener("click", () => fileInput.click());
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+fileInput.addEventListener("change", () => setFiles([...fileInput.files]));
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => setFiles([...e.dataTransfer.files]));
+
+// ---------- PDF extraction (replaces pypdf) ----------
+async function extractPdf(file) {
+  const data = new Uint8Array(await file.arrayBuffer());
+  const pdf = await pdfjsLib.getDocument({ data }).promise;
+  const documents = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const content = await page.getTextContent();
+    const text = content.items.map(i => i.str).join(" ");
+    if (text.trim()) documents.push({ text, page: p, source: file.name });
+  }
+  return documents;
+}
+
+// ---------- Chunking (same logic as the Python version) ----------
+function splitText(documents) {
+  const chunks = [];
+  for (const doc of documents) {
+    const text = doc.text.replace(/\s+/g, " ");
+    let start = 0;
+    while (start < text.length) {
+      const chunk = text.slice(start, start + CHUNK_SIZE);
+      if (chunk.trim()) chunks.push({ text: chunk, page: doc.page, source: doc.source });
+      start += CHUNK_SIZE - OVERLAP;
+    }
+  }
+  return chunks;
+}
+
+// ---------- Embeddings (replaces sentence-transformers + FAISS) ----------
+function getEmbedder() {
+  if (!embedderPromise) {
+    embedderPromise = pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2", {
+      progress_callback: (p) => {
+        if (p.status === "progress" && p.file && p.file.endsWith(".onnx")) {
+          setStatus(`Downloading embedding model... ${Math.round(p.progress)}%`);
+        }
+      }
+    });
+  }
+  return embedderPromise;
+}
+async function embedTexts(texts) {
+  const embedder = await getEmbedder();
+  const out = await embedder(texts, { pooling: "mean", normalize: true });
+  const dim = out.dims[1];
+  const result = [];
+  for (let i = 0; i < texts.length; i++) {
+    result.push(Float32Array.from(out.data.slice(i * dim, (i + 1) * dim)));
+  }
+  return result;
+}
+function dot(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
+}
+
+// ---------- Build the vector store ----------
+processBtn.addEventListener("click", async () => {
+  if (busy || !selectedFiles.length) return;
+  busy = true;
+  processBtn.disabled = true;
+  askBtn.disabled = true;
+  allChunks = [];
+  vectors = [];
+  try {
+    setStatus("Reading PDFs...");
+    setProgress(0);
+    const docs = [];
+    for (const f of selectedFiles) {
+      try { docs.push(...await extractPdf(f)); }
+      catch (e) { throw new Error(`Could not read "${f.name}": ${e.message}`); }
+    }
+    if (!docs.length) throw new Error("No readable text found. Scanned PDFs need OCR first.");
+
+    const chunks = splitText(docs);
+    setStatus("Loading embedding model...");
+    await getEmbedder();
+
+    const BATCH = 16;
+    for (let i = 0; i < chunks.length; i += BATCH) {
+      const batch = chunks.slice(i, i + BATCH);
+      const vecs = await embedTexts(batch.map(c => c.text));
+      vectors.push(...vecs);
+      setStatus(`Embedding chunks... ${Math.min(i + BATCH, chunks.length)} / ${chunks.length}`);
+      setProgress(Math.min(i + BATCH, chunks.length) / chunks.length);
+    }
+    allChunks = chunks;
+    setProgress(null);
+    setStatus(
+      `Vector database created successfully!\n\nPDF files uploaded: ${selectedFiles.length}\n` +
+      `Pages processed: ${docs.length}\nText chunks created: ${chunks.length}`, "ok");
+    askBtn.disabled = false;
+  } catch (e) {
+    setProgress(null);
+    setStatus(e.message || String(e), "err");
+  } finally {
+    busy = false;
+    processBtn.disabled = selectedFiles.length === 0;
+  }
+});
+
+// ---------- Retrieval ----------
+async function retrieveContext(q) {
+  if (!allChunks.length) return [];
+  const [qv] = await embedTexts([q]);
+  return vectors
+    .map((v, i) => ({ i, score: dot(qv, v) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, Math.min(TOP_K, allChunks.length))
+    .map(({ i, score }) => ({ ...allChunks[i], score }));
+}
+
+// ---------- Ask Groq ----------
+async function askPdf(q) {
+  const key = apiKey.value.trim();
+  if (!key) return "Please enter your Groq API key first.";
+  const results = await retrieveContext(q);
+  if (!results.length) return "No relevant information found. Please upload and process a PDF first.";
+
+  const context = results
+    .map(r => `Source: ${r.source}, Page: ${r.page}\n${r.text}`)
+    .join("\n\n");
+
+  const previousChat = history.slice(-HISTORY_LIMIT)
+    .map(m => `\n${m.role}: ${m.content}`).join("");
+
+  const prompt = `
+You are an intelligent AI PDF assistant.
+
+Answer the user's question using the PDF context.
+
+Instructions:
+1. Explain in simple English.
+2. Give examples when useful.
+3. Mention source PDF and page numbers.
+4. Never invent information.
+5. If the answer is not in the PDF, clearly say so.
+6. Provide detailed answers when requested.
+
+PREVIOUS CONVERSATION:
+${previousChat}
+
+PDF CONTEXT:
+${context}
+
+USER QUESTION:
+${q}
+`;
+
+  try {
+    const res = await fetch(GROQ_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
+      body: JSON.stringify({
+        model: MODEL_NAME,
+        messages: [
+          { role: "system", content: "You are a helpful PDF question-answering assistant." },
+          { role: "user", content: prompt }
+        ],
+        max_tokens: 2000,
+        temperature: 0.3
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) return "Groq API Error: " + (data?.error?.message || res.statusText);
+    return data.choices?.[0]?.message?.content || "The model returned an empty answer.";
+  } catch (e) {
+    return "Groq API Error: " + e.message;
+  }
+}
+
+// ---------- Chat UI ----------
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function renderMarkdown(text) {
+  let html = escapeHtml(text);
+  html = html.replace(/```([\s\S]*?)```/g, (_, c) => `<pre><code>${c.trim()}</code></pre>`);
+  html = html.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  html = html.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  return html.split(/\n{2,}/).map(p => p.startsWith("<pre>") ? p : `<p>${p.replace(/\n/g, "<br>")}</p>`).join("");
+}
+function addMessage(role, text, raw = false) {
+  const empty = $("empty");
+  if (empty) empty.remove();
+  const wrap = document.createElement("div");
+  wrap.className = "msg " + (role === "user" ? "user" : "bot");
+  const who = document.createElement("div");
+  who.className = "who";
+  who.textContent = role === "user" ? "You" : "AI assistant";
+  const body = document.createElement("div");
+  body.className = "body";
+  if (role === "user" || raw) body.textContent = text;
+  else body.innerHTML = renderMarkdown(text);
+  wrap.append(who, body);
+  messages.appendChild(wrap);
+  messages.scrollTop = messages.scrollHeight;
+  return body;
+}
+
+async function send() {
+  const q = question.value.trim();
+  if (!q || busy) return;
+  if (!allChunks.length) { addMessage("assistant", "Please upload and process a PDF first."); return; }
+  busy = true;
+  askBtn.disabled = true;
+  question.value = "";
+  addMessage("user", q);
+  const pending = addMessage("assistant", "Thinking...", true);
+  pending.classList.add("typing");
+  const answer = await askPdf(q);
+  pending.classList.remove("typing");
+  pending.innerHTML = renderMarkdown(answer);
+  history.push({ role: "user", content: q }, { role: "assistant", content: answer });
+  messages.scrollTop = messages.scrollHeight;
+  busy = false;
+  askBtn.disabled = false;
+  question.focus();
+}
+askBtn.addEventListener("click", send);
+question.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
+clearBtn.addEventListener("click", () => {
+  history = [];
+  messages.innerHTML = '<div class="empty" id="empty">Chat cleared. Ask a new question.</div>';
+});
+</script>
+</body>
+</html>
